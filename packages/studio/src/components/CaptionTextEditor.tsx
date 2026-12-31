@@ -74,6 +74,7 @@ export const CaptionTextEditor: React.FC<{
 	const listRef = useRef<HTMLDivElement>(null);
 	const cancelledBlurIndexes = useRef(new Set<number>());
 	const dirtyRef = useRef(false);
+	const deletedWithBackspace = useRef(false);
 	const pendingFocus = useRef<{index: number | null; position: number} | null>(
 		null,
 	);
@@ -239,7 +240,17 @@ export const CaptionTextEditor: React.FC<{
 		<div style={container}>
 			<div ref={listRef} style={list}>
 				{captions.length === 0 ? (
-					<div data-caption-empty style={empty} tabIndex={-1}>
+					<div
+						data-caption-empty
+						style={empty}
+						tabIndex={-1}
+						onKeyDown={(event) => {
+							if (event.key === 'Backspace' || event.key === 'Delete') {
+								event.preventDefault();
+								event.stopPropagation();
+							}
+						}}
+					>
 						No captions
 					</div>
 				) : null}
@@ -272,14 +283,26 @@ export const CaptionTextEditor: React.FC<{
 									if (
 										event.key === 'Backspace' &&
 										!readOnly &&
-										!event.nativeEvent.isComposing &&
-										event.currentTarget.value === ''
+										!event.nativeEvent.isComposing
 									) {
+										if (!event.repeat) {
+											deletedWithBackspace.current = false;
+										}
+
+										if (
+											event.currentTarget.value !== '' &&
+											!deletedWithBackspace.current
+										) {
+											return;
+										}
+
 										event.preventDefault();
+										event.stopPropagation();
 										if (event.repeat) {
 											return;
 										}
 
+										deletedWithBackspace.current = true;
 										const nextCaptions = latestRef.current.captions.filter(
 											(_, captionIndex) => captionIndex !== index,
 										);
