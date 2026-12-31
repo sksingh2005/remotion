@@ -9,7 +9,6 @@ import {
 } from '../helpers/colors';
 import {FOCUS_VISIBLE_ONLY_CLASS_NAME} from '../helpers/hoverable';
 import {EnterIcon} from '../icons/enter';
-import {TrashIcon} from '../icons/trash';
 import {ActionTooltip} from './ActionTooltip';
 import {InlineAction} from './InlineAction';
 import {INSPECTOR_CONTROL_MARGIN} from './InspectorPanelLayout';
@@ -34,7 +33,7 @@ const row: React.CSSProperties = {
 	borderBottom: DIVIDER_BORDER,
 	display: 'grid',
 	gap: 8,
-	gridTemplateColumns: '100px minmax(0, 1fr) 24px 24px',
+	gridTemplateColumns: '100px minmax(0, 1fr) 24px',
 	paddingBlock: 5,
 	paddingLeft: 12,
 	paddingRight: INSPECTOR_CONTROL_MARGIN,
@@ -75,7 +74,9 @@ export const CaptionTextEditor: React.FC<{
 	const listRef = useRef<HTMLDivElement>(null);
 	const cancelledBlurIndexes = useRef(new Set<number>());
 	const dirtyRef = useRef(false);
-	const pendingFocusSelector = useRef<string | null>(null);
+	const pendingFocus = useRef<{index: number | null; position: number} | null>(
+		null,
+	);
 	const latestRef = useRef({captions, onSave});
 	latestRef.current = {captions, onSave};
 	const captionRows = useMemo(() => {
@@ -162,16 +163,20 @@ export const CaptionTextEditor: React.FC<{
 	}, []);
 
 	useEffect(() => {
-		const selector = pendingFocusSelector.current;
-		if (selector === null) {
+		const focus = pendingFocus.current;
+		if (focus === null) {
 			return;
 		}
 
-		pendingFocusSelector.current = null;
+		pendingFocus.current = null;
+		const selector =
+			focus.index === null
+				? '[data-caption-empty]'
+				: `[data-caption-index="${focus.index}"]`;
 		const target = listRef.current?.querySelector<HTMLElement>(selector);
 		target?.focus();
 		if (target instanceof HTMLInputElement) {
-			target.setSelectionRange(1, 1);
+			target.setSelectionRange(focus.position, focus.position);
 		}
 
 		target?.scrollIntoView({block: 'nearest'});
@@ -223,7 +228,7 @@ export const CaptionTextEditor: React.FC<{
 
 			latestRef.current.captions = nextCaptions;
 			dirtyRef.current = true;
-			pendingFocusSelector.current = `[data-caption-index="${index + 1}"]`;
+			pendingFocus.current = {index: index + 1, position: 1};
 			onChange(nextCaptions);
 			commitPending();
 		},
@@ -264,6 +269,34 @@ export const CaptionTextEditor: React.FC<{
 								}}
 								onChange={(event) => updateText(index, event.target.value)}
 								onKeyDown={(event) => {
+									if (
+										event.key === 'Backspace' &&
+										!readOnly &&
+										!event.nativeEvent.isComposing &&
+										event.currentTarget.value === ''
+									) {
+										event.preventDefault();
+										if (event.repeat) {
+											return;
+										}
+
+										const nextCaptions = latestRef.current.captions.filter(
+											(_, captionIndex) => captionIndex !== index,
+										);
+										pendingFocus.current = {
+											index:
+												nextCaptions.length === 0
+													? null
+													: Math.max(0, index - 1),
+											position: nextCaptions[index - 1]?.text.length ?? 0,
+										};
+										latestRef.current.captions = nextCaptions;
+										dirtyRef.current = false;
+										onChange(nextCaptions);
+										onSave?.(nextCaptions, index);
+										return;
+									}
+
 									if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
 										event.preventDefault();
 										splitCaption(
@@ -332,48 +365,6 @@ export const CaptionTextEditor: React.FC<{
 										/>
 									)}
 									aria-label={pageBreakTitle}
-									variant={null}
-								/>
-							</ActionTooltip>
-							<ActionTooltip
-								label="Delete caption"
-								shortcut={null}
-								delay={800}
-								dismissOnClick
-							>
-								<InlineAction
-									aria-label={`Delete caption ${index + 1}`}
-									data-caption-delete-index={index}
-									className={FOCUS_VISIBLE_ONLY_CLASS_NAME}
-									disabled={readOnly}
-									onClick={(event) => {
-										const nextCaptions = latestRef.current.captions.filter(
-											(_, captionIndex) => captionIndex !== index,
-										);
-										if (event.detail === 0) {
-											const nextIndex = Math.min(
-												index,
-												nextCaptions.length - 1,
-											);
-											pendingFocusSelector.current =
-												nextIndex < 0
-													? '[data-caption-empty]'
-													: `[data-caption-delete-index="${nextIndex}"]`;
-										}
-
-										latestRef.current.captions = nextCaptions;
-										dirtyRef.current = false;
-										onChange(nextCaptions);
-										onSave?.(nextCaptions, index);
-									}}
-									renderAction={(color) => (
-										<TrashIcon
-											aria-hidden="true"
-											color={color}
-											focusable="false"
-											style={{height: 14, width: 14}}
-										/>
-									)}
 									variant={null}
 								/>
 							</ActionTooltip>
